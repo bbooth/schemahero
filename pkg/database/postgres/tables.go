@@ -111,8 +111,9 @@ func (p *PostgresConnection) ListTableForeignKeys(databaseName string, tableName
 	conname
     from
        (select
-	    unnest(con1.conkey) as "parent",
-	    unnest(con1.confkey) as "child",
+	    con1.conkey[i] as "parent",
+	    con1.confkey[i] as "child",
+	    i as "ord",
 	    con1.confrelid,
 	    con1.conrelid,
 	    con1.conname
@@ -120,6 +121,7 @@ func (p *PostgresConnection) ListTableForeignKeys(databaseName string, tableName
 	    pg_class cl
 	    join pg_namespace ns on cl.relnamespace = ns.oid
 	    join pg_constraint con1 on con1.conrelid = cl.oid
+	    cross join lateral generate_subscripts(con1.conkey, 1) as i
 	where
 	    cl.relname = $1
 	    and con1.contype = 'f'
@@ -131,7 +133,8 @@ func (p *PostgresConnection) ListTableForeignKeys(databaseName string, tableName
        join pg_attribute att2 on
 	   att2.attrelid = con.conrelid and att2.attnum = con.parent
        join information_schema.referential_constraints rc on
-       rc.constraint_name = conname`
+       rc.constraint_name = conname
+    order by conname, "ord"`
 
 	rows, err := p.conn.Query(context.Background(), query, tableName)
 	if err != nil {
@@ -157,8 +160,8 @@ func (p *PostgresConnection) ListTableForeignKeys(databaseName string, tableName
 
 		for _, foundFk := range foreignKeys {
 			if foundFk.Name == name {
-				foundFk.ChildColumns = append(foreignKey.ChildColumns, childColumn)
-				foundFk.ParentColumns = append(foreignKey.ParentColumns, parentColumn)
+				foundFk.ChildColumns = append(foundFk.ChildColumns, childColumn)
+				foundFk.ParentColumns = append(foundFk.ParentColumns, parentColumn)
 
 				goto Appended
 			}
